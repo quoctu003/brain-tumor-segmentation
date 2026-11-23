@@ -57,11 +57,7 @@ def test_upload_infer_download_and_delete(client):
     start = client.post(f"/api/cases/{case['id']}/inference")
     assert start.status_code == 202
     job_id = start.json()["id"]
-    for _ in range(100):
-        job = client.get(f"/api/jobs/{job_id}").json()
-        if job["status"] in ("completed", "failed"):
-            break
-        time.sleep(0.03)
+    job = wait_job(client, job_id)
     assert job["status"] == "completed", job
     assert client.get(f"/api/jobs/{job_id}/artifacts/report").content.startswith(b"%PDF")
     assert client.get(f"/api/jobs/{job_id}/artifacts/json").json()["case_id"] == case["id"]
@@ -113,12 +109,15 @@ def test_database_persists_across_restart(config):
 
 
 def wait_job(client, job_id):
-    for _ in range(150):
+    # Completion includes rendering PNGs and the PDF, which can take longer on
+    # busy CI machines than the synthetic inference itself.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
         job = client.get(f"/api/jobs/{job_id}").json()
         if job["status"] in ("completed", "failed"):
             return job
         time.sleep(0.02)
-    pytest.fail("Inference did not finish")
+    pytest.fail(f"Inference/export did not finish: {job}")
 
 
 def test_dates_include_utc_and_missing_volume_returns_404(client, config):

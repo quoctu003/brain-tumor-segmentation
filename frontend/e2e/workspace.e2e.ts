@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { gzipSync } from "node:zlib";
+import { readFile } from "node:fs/promises";
 
 // Synthetic NIfTI-1: no patient data, Drive download or trained model needed.
 function syntheticMRI(channel: number) {
@@ -76,7 +77,9 @@ test("manual upload accepts four MRI files and opens the study viewer", async ({
       response.request().method() === "POST",
   );
   await create.click();
-  expect((await uploaded).status()).toBe(201);
+  const uploadedResponse = await uploaded;
+  expect(uploadedResponse.status()).toBe(201);
+  const study = await uploadedResponse.json();
   await expect(
     page.getByRole("heading", { name: "MRI 01", exact: true }),
   ).toBeVisible();
@@ -89,8 +92,8 @@ test("manual upload accepts four MRI files and opens the study viewer", async ({
     name: "Phân đoạn với AI",
     exact: true,
   });
-  if (model.ready) await expect(inference).toBeEnabled();
-  else await expect(inference).toBeDisabled();
+  expect(model.ready).toBe(true);
+  await expect(inference).toBeEnabled();
   await expect(
     page.getByRole("link", { name: /Tải toàn bộ kết quả/ }),
   ).toHaveCount(0);
@@ -110,6 +113,76 @@ test("manual upload accepts four MRI files and opens the study viewer", async ({
     path: testInfo.outputPath("manual-viewer.png"),
     fullPage: true,
   });
+  await test.step("segment the synthetic fixture and download complete results", async () => {
+    await inference.click();
+    const bundleLink = page.getByRole("link", { name: /Tải toàn bộ kết quả/ });
+    await expect(bundleLink).toBeVisible({ timeout: 90_000 });
+    await expect(page.locator(".viewer-message")).toHaveCount(0, {
+      timeout: 60_000,
+    });
+    const jobId = (await bundleLink.getAttribute("href"))!.split("/")[3];
+    const exported = await (
+      await page.request.get(`/api/jobs/${jobId}/artifacts/json`)
+    ).json();
+    expect(exported.case_id).toBe(study.id);
+    expect(exported.job_id).toBe(jobId);
+    expect(exported.export.snapshots.files).toHaveLength(28);
+    expect(exported.export.report.pages).toBe(1);
+    expect(exported.export.report.images).toBe(12);
+    expect(exported.model_state_id).toBe("synthetic-browser-test-only");
+    for (const [link, extension] of [
+      [bundleLink, "_results.zip"],
+      [page.getByRole("link", { name: /Báo cáo PDF/ }), "_report.pdf"],
+      [page.getByRole("link", { name: /Ảnh MRI và phân đoạn/ }), "_images.zip"],
+    ] as const) {
+      const pending = page.waitForEvent("download");
+      await link.click();
+      const download = await pending;
+      expect(await download.failure()).toBeNull();
+      expect(download.suggestedFilename()).toBe(study.id + extension);
+      const bytes = await readFile((await download.path())!);
+      if (extension.endsWith(".pdf"))
+        expect(bytes.subarray(0, 4).toString()).toBe("%PDF");
+      else {
+        expect(bytes.subarray(0, 2).toString()).toBe("PK");
+        expect(bytes.includes(Buffer.from("t2f_overview.png"))).toBe(true);
+        if (extension === "_results.zip") {
+          for (const entry of [
+            "mri/t1n.nii",
+            "mri/t1c.nii.gz",
+            "mri/t2w.nii.gz",
+            "mri/t2f.nii.gz",
+            "report.pdf",
+            "result.json",
+            "segmentation.nii.gz",
+          ])
+            expect(bytes.includes(Buffer.from(entry))).toBe(true);
+        }
+      }
+    }
+    await page.screenshot({
+      path: testInfo.outputPath("completed-export.png"),
+      fullPage: true,
+    });
+    await page
+      .getByRole("button", { name: "Phân tích lại", exact: true })
+      .click();
+    await expect(bundleLink).not.toHaveAttribute(
+      "href",
+      `/api/jobs/${jobId}/bundle`,
+    );
+    await expect(bundleLink).toBeVisible({ timeout: 90_000 });
+    const history = page.getByLabel("Lịch sử phân tích");
+    await expect(history.locator("option")).toHaveCount(2);
+    await history.selectOption(jobId);
+    await expect(bundleLink).toHaveAttribute(
+      "href",
+      `/api/jobs/${jobId}/bundle`,
+    );
+    await expect(
+      page.getByRole("link", { name: /Báo cáo PDF/ }),
+    ).toHaveAttribute("href", `/api/jobs/${jobId}/artifacts/report`);
+  });
   expect(errors).toEqual([]);
 });
 
@@ -122,6 +195,7 @@ test("system and mobile upload remain usable without presentation text", async (
     page.getByRole("heading", { name: "Trạng thái hệ thống" }),
   ).toBeVisible();
   await expect(page.getByText("Ca demo", { exact: true })).toHaveCount(0);
+  await expect(page.locator('a[href="/docs"]')).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("link", { name: /BrainTumor/ }).click();
   await page.getByRole("button", { name: "Thêm ca MRI", exact: true }).click();
@@ -133,4 +207,15 @@ test("system and mobile upload remain usable without presentation text", async (
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("obsolete API documentation returns users to the MRI workspace", async ({
+  page,
+}) => {
+  await page.goto("/docs");
+  await expect(page).toHaveURL("http://127.0.0.1:8086/");
+  await page.getByRole("button", { name: /Thông tin dự án/ }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.locator('a[href="/docs"]')).toHaveCount(0);
+  expect((await page.request.get("/openapi.json")).status()).toBe(404);
 });

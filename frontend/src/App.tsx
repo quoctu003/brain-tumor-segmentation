@@ -807,6 +807,12 @@ export default function App() {
                           <ArrowDownToLine size={16} /> Tải toàn bộ kết quả{" "}
                           <span className="zip-label">ZIP</span>
                         </a>
+                        <p className="volume-note">
+                          ZIP gồm đủ 4 chuỗi MRI gốc, mask 3D, ảnh PNG gốc và
+                          phủ phân đoạn ở 3 mặt phẳng, báo cáo PDF 1 trang có
+                          ảnh và JSON. Ảnh báo cáo dùng lát có vùng u lớn nhất;
+                          mask rỗng dùng lát giữa.
+                        </p>
                         <a
                           className="secondary-button"
                           href={artifactUrl(job.id, "mask")}
@@ -820,8 +826,16 @@ export default function App() {
                           href={artifactUrl(job.id, "report")}
                           download
                         >
-                          <FileText size={16} /> Báo cáo PDF{" "}
+                          <FileText size={16} /> Báo cáo PDF · 1 trang{" "}
                           <ArrowRight size={14} />
+                        </a>
+                        <a
+                          className="secondary-button"
+                          href={artifactUrl(job.id, "images")}
+                          download
+                        >
+                          <ArrowDownToLine size={16} /> Ảnh MRI và phân đoạn{" "}
+                          <span className="zip-label">PNG / ZIP</span>
                         </a>
                         <a
                           className="text-button"
@@ -929,14 +943,6 @@ export default function App() {
           <small className="checksum">
             SHA-256: {model?.weights_sha256 || "Chưa xác minh"}
           </small>
-          <a
-            className="secondary-button"
-            href="/docs"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Mở tài liệu API <ArrowRight size={15} />
-          </a>
         </Modal>
       )}
     </div>

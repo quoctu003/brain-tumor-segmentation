@@ -81,6 +81,9 @@ it("opens manual upload without promotional content or automatic case import", a
   await openLibrary([study(0)]);
   expect(screen.queryByRole("button", { name: "Mở demo" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Hướng dẫn demo" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Thông tin dự án/ }));
+  expect(screen.queryByRole("link", { name: /tài liệu API/i })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Đóng$/ }));
   expect(vi.mocked(request).mock.calls.some(([path]) => path === "/demo")).toBe(
     false,
   );
@@ -142,4 +145,53 @@ it("keeps the current study when an earlier inference request finishes", async (
   });
   expect(screen.getByRole("heading", { name: "Study 1" })).toBeTruthy();
   expect(screen.queryByText("Segmenting")).toBeNull();
+});
+
+it("downloads the selected study and historical job with images and report", async () => {
+  const complete = (id: string, caseId: string): Job => ({
+    ...job,
+    id,
+    case_id: caseId,
+    status: "completed",
+    progress: 100,
+    result: {
+      volumes_cm3: { wt: 2, tc: 1, et: 0.5 },
+      seconds: 1,
+      selected_epoch: 45,
+    },
+  });
+  const latest = complete("job-latest", "case-0");
+  const previous = complete("job-previous", "case-0");
+  const other = complete("job-other", "case-1");
+  await openLibrary([study(0, latest), study(1, other)]);
+  vi.mocked(request).mockImplementation(async (path) => {
+    if (path === "/cases/case-0/jobs") return [latest, previous];
+    if (path === "/cases/case-1/jobs") return [other];
+    throw new Error(`Unexpected request: ${path}`);
+  });
+  fireEvent.click(screen.getByText("Study 0"));
+  await screen.findByRole("option", { name: /job-prev/ });
+  fireEvent.change(screen.getByLabelText("Lịch sử phân tích"), {
+    target: { value: previous.id },
+  });
+  expect(
+    screen
+      .getByRole("link", { name: /Tải toàn bộ kết quả/ })
+      .getAttribute("href"),
+  ).toBe(`/api/jobs/${previous.id}/bundle`);
+  expect(
+    screen.getByRole("link", { name: /Báo cáo PDF/ }).getAttribute("href"),
+  ).toBe(`/api/jobs/${previous.id}/artifacts/report`);
+  expect(
+    screen
+      .getByRole("link", { name: /Ảnh MRI và phân đoạn/ })
+      .getAttribute("href"),
+  ).toBe(`/api/jobs/${previous.id}/artifacts/images`);
+  fireEvent.click(screen.getByRole("link", { name: /BrainTumor/ }));
+  fireEvent.click(screen.getByText("Study 1"));
+  expect(
+    screen
+      .getByRole("link", { name: /Tải toàn bộ kết quả/ })
+      .getAttribute("href"),
+  ).toBe(`/api/jobs/${other.id}/bundle`);
 });

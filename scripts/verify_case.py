@@ -20,17 +20,19 @@ sys.path.insert(0, str(ROOT / "backend"))
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case-dir", type=Path, required=True)
-    parser.add_argument("--report-dir", type=Path, help="Save the verification summary and exported PDF")
+    parser.add_argument("--report-dir", type=Path, help="Save the verification summary, PDF, complete ZIP and MRI overview")
     parser.add_argument("--timeout", type=float, default=600)
     args = parser.parse_args()
     directory = args.case_dir.resolve(strict=True)
     import nibabel as nib
     import numpy as np
     import torch
+    from pypdf import PdfReader
     from fastapi.testclient import TestClient
     from app.config import settings
     from app.imaging import MODALITIES, region_volumes
     from app.main import create_app
+    from app.snapshots import snapshot_names
 
     paths = {}
     for modality in MODALITIES:
@@ -73,11 +75,15 @@ def main():
             assert job["status"] == "completed", job
             assert job["result"]["provenance"]["kind"] == "live_inference"
             artifacts = {}
-            for name in ("mask", "report", "json"):
+            for name in ("mask", "report", "json", "images"):
                 response = client.get(f"/api/jobs/{job_id}/artifacts/{name}")
                 assert response.status_code == 200, response.text
                 artifacts[name] = response.content
             assert artifacts["report"].startswith(b"%PDF")
+            pdf = PdfReader(io.BytesIO(artifacts["report"]))
+            assert len(pdf.pages) == 1
+            assert pdf.pages[0].get_contents().get_data().count(b" Do") == 12
+            assert all(job_id in page.extract_text() for page in pdf.pages)
             result = json.loads(artifacts["json"])
             assert result["job_id"] == job_id and result["case_id"] == case["id"]
             mask_path = storage / "downloaded-mask.nii.gz"
@@ -91,10 +97,20 @@ def main():
             assert region_volumes(mask, mask_nii.affine) == result["volumes_cm3"]
             response = client.get(f"/api/jobs/{job_id}/bundle")
             assert response.status_code == 200, response.text
-            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
-                assert set(archive.namelist()) == {"segmentation.nii.gz", "report.pdf", "result.json", "README.txt"}
+            bundle_bytes = response.content
+            with zipfile.ZipFile(io.BytesIO(bundle_bytes)) as archive:
+                assert set(archive.namelist()) == {"segmentation.nii.gz", "report.pdf", "result.json", "README.txt",
+                                                  *(f"mri/{modality}" + (".nii.gz" if path.name.endswith(".nii.gz") else ".nii")
+                                                    for modality, path in paths.items()),
+                                                  *("images/" + name for name in snapshot_names())}
                 for filename, name in (("segmentation.nii.gz", "mask"), ("report.pdf", "report"), ("result.json", "json")):
                     assert archive.read(filename) == artifacts[name]
+                for modality, path in paths.items():
+                    suffix = ".nii.gz" if path.name.endswith(".nii.gz") else ".nii"
+                    assert archive.read(f"mri/{modality}{suffix}") == path.read_bytes()
+            with zipfile.ZipFile(io.BytesIO(artifacts["images"])) as images:
+                assert set(images.namelist()) == set(snapshot_names())
+                assert all(images.read(name).startswith(b"\x89PNG\r\n\x1a\n") for name in images.namelist())
             assert client.get(f"/api/cases/{case['id']}/jobs").json()[0]["id"] == job_id
         # Confirm that the isolated case and result survive a clean API restart.
         with TestClient(create_app(config)) as restarted:
@@ -104,13 +120,18 @@ def main():
                "labels_present": np.unique(mask).tolist(), "model_sha256": state["weights_sha256"],
                "inference_seconds": result["seconds"], "total_seconds": round(time.perf_counter() - started, 2),
                "volumes_cm3": result["volumes_cm3"], "provenance": result["provenance"],
+               "report_pages": len(pdf.pages), "report_images": sum(len(page.images) for page in pdf.pages),
                "checks": ["real model load", "upload", "live inference", "mask geometry/dtype/labels",
-                          "mask-derived volumes", "PDF", "JSON", "ZIP contents", "job history", "restart persistence"],
+                          "mask-derived volumes", "PDF with MRI images", "JSON", "ZIP with four unchanged source volumes",
+                          "28 PNG images", "job history", "restart persistence"],
                "accuracy_evaluated": False}
     if args.report_dir:
         args.report_dir.mkdir(parents=True, exist_ok=True)
         (args.report_dir / "verification.json").write_text(json.dumps(summary, indent=2), "utf-8")
         (args.report_dir / "report.pdf").write_bytes(artifacts["report"])
+        (args.report_dir / "results.zip").write_bytes(bundle_bytes)
+        with zipfile.ZipFile(io.BytesIO(artifacts["images"])) as images:
+            (args.report_dir / "t2f_overview.png").write_bytes(images.read("t2f_overview.png"))
     print(json.dumps(summary, indent=2), flush=True)
 
 

@@ -24,7 +24,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: "python ../scripts/serve_e2e.py",
+    command: "python ../scripts/serve_e2e.py --synthetic-model",
     url: "http://127.0.0.1:8086/api/health",
     reuseExistingServer: false,
     timeout: 180_000,

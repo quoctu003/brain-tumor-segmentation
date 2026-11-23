@@ -10,4 +10,5 @@ nibabel==5.4.2
 torch==2.13.0
 monai==1.6.0
 reportlab==5.0.0
+pillow==13.0.0
 packaging==25.0

@@ -5,9 +5,11 @@ import zipfile
 from dataclasses import replace
 
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 from app.main import create_app
 from app.demo import DEMO_ID
+from app.snapshots import snapshot_names
 from test_api import FakeModel, wait_job
 
 
@@ -39,12 +41,20 @@ def test_demo_is_instant_idempotent_and_exports_consistent_provenance(config):
         package = client.get(f"/api/jobs/{job['id']}/bundle")
         assert package.status_code == 200
         with zipfile.ZipFile(io.BytesIO(package.content)) as archive:
-            assert set(archive.namelist()) == {"segmentation.nii.gz", "report.pdf", "result.json", "README.txt"}
+            assert set(archive.namelist()) == {"segmentation.nii.gz", "report.pdf", "result.json", "README.txt",
+                                              *("mri/" + name + ".nii.gz" for name in ("t1n", "t1c", "t2w", "t2f")),
+                                              *("images/" + name for name in snapshot_names())}
             result = json.loads(archive.read("result.json"))
             assert result["case_id"] == case["id"]
             assert result["job_id"] == job["id"]
             assert result["provenance"]["kind"] == "recorded_inference"
             assert archive.read("report.pdf").startswith(b"%PDF")
+            pdf = PdfReader(io.BytesIO(archive.read("report.pdf")))
+            assert len(pdf.pages) == 1
+            assert pdf.pages[0].get_contents().get_data().count(b" Do") == 12
+            assert "recorded prediction" in pdf.pages[0].extract_text()
+            for modality in ("t1n", "t1c", "t2w", "t2f"):
+                assert archive.read(f"mri/{modality}.nii.gz") == (config.demo_dir / f"{modality}.nii.gz").read_bytes()
         # The cached package has the exact same content on subsequent downloads.
         assert client.get(f"/api/jobs/{job['id']}/bundle").content == package.content
         assert client.delete(f"/api/cases/{case['id']}").status_code == 204
@@ -91,6 +101,12 @@ def test_system_and_static_frontend_do_not_hide_api_errors(config, tmp_path):
         assert client.get("/assets/app.js").status_code == 200
         assert client.get("/api/missing").status_code == 404
         assert client.get("/missing.js").status_code == 404
+        for path in ("/docs", "/docs/", "/docs/oauth2-redirect", "/redoc"):
+            response = client.get(path, follow_redirects=False)
+            assert response.status_code == 303
+            assert response.headers["location"] == "/"
+            assert "BrainTumor" in client.get(path).text
+        assert client.get("/openapi.json").status_code == 404
         assert client.get("/..%5cbackend%5capp%5cconfig.py").status_code == 404
         health = client.get("/api/health").json()
         assert health["application"] == "braintumor-ai"

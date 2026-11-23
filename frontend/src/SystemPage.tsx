@@ -5,7 +5,6 @@ import {
   CircleAlert,
   Cpu,
   Database,
-  ExternalLink,
   HardDrive,
   RefreshCw,
   Server,
@@ -186,14 +185,6 @@ export default function SystemPage() {
                 khởi động lại, job chưa xong được đánh dấu thất bại để chạy lại.
               </p>
             </div>
-            <a
-              className="secondary-button"
-              href="/docs"
-              target="_blank"
-              rel="noreferrer"
-            >
-              API docs <ExternalLink size={14} />
-            </a>
           </div>
           <p className="system-updated">
             Cập nhật lúc {updated} · Thông tin tại thời điểm kiểm tra

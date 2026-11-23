@@ -34,6 +34,10 @@ Trên macOS/Linux dùng `python3` nếu máy không có lệnh `python`. Sau khi
 
 Bấm **Thêm ca MRI**, chọn đủ `t1n`, `t1c`, `t2w`, `t2f` của cùng ca (`.nii`/`.nii.gz`), rồi bấm **Phân đoạn với AI**. Có thể xem ba mặt phẳng/3D và tải mask, PDF, JSON hoặc ZIP kết quả.
 
+**Tải toàn bộ kết quả (ZIP)** bao gồm 4 chuỗi MRI gốc trong `mri/`, mask 3D `segmentation.nii.gz`, báo cáo `report.pdf` gọn đúng **1 trang A4 bằng tiếng Việt**, `result.json` và hướng dẫn. PDF có thông tin ca, thể tích WT/TC/ET và 12 ảnh phủ phân đoạn (4 chuỗi × 3 mặt phẳng), chữ vector và ảnh PNG giữ nguyên pixel lát cắt, không nén JPEG. Thư mục `images/` chứa 24 PNG (4 chuỗi × 3 mặt phẳng × ảnh gốc/ảnh phủ phân đoạn) cùng 4 ảnh tổng hợp; có thể tải riêng qua **Ảnh MRI và phân đoạn**. MRI gốc được giữ nguyên byte, kể cả định dạng `.nii`/`.nii.gz`.
+
+Ảnh báo cáo dùng lát có diện tích vùng u dự đoán lớn nhất trên từng mặt phẳng; nếu mask rỗng thì dùng lát giữa. Cả 4 chuỗi dùng chung vị trí lát cắt. Ảnh PNG hiển thị theo hướng radiological, giữ tỷ lệ kích thước voxel; đây là ảnh minh họa cố định, không phải ảnh chụp vị trí đang xem trên viewer. Với ảnh chụp xiên, các mặt phẳng voxel chỉ xấp xỉ mặt phẳng giải phẫu, không resample. Kết quả cũ được bổ sung ảnh và tạo lại PDF/ZIP khi tải, không cần chạy lại AI. Khi chọn một lần chạy trong lịch sử, file xuất thuộc đúng lần chạy đó.
+
 Đầu vào phải cùng shape/affine và đã tiền xử lý theo BraTS. Ứng dụng không tự registration, skull stripping hoặc resample.
 
 Notebook train: [`notebooks/training.ipynb`](notebooks/training.ipynb). Model inference dùng best epoch 45 của lần train 50 epoch; test Dice mean ghi nhận trong metadata là **0.893744**, chưa phải kết quả đánh giá lại trong ứng dụng.
@@ -48,5 +52,25 @@ cd frontend
 npm test
 npm run build
 ```
+
+Kiểm tra một ca bằng model thật và lưu PDF/ZIP có ảnh:
+
+```bash
+python scripts/verify_case.py --case-dir data/mri_cases/TEN_CA --report-dir storage/verification/TEN_CA
+```
+
+Kiểm tra xuất file cho các ca đã lưu khi ứng dụng đang chạy (truyền thư mục storage ứng dụng đang dùng):
+
+```bash
+python scripts/verify_saved_cases.py --source-storage DUONG_DAN_STORAGE --report-dir storage/verification/saved-cases
+```
+
+Hai lệnh trên dùng dữ liệu kiểm tra riêng; lệnh thứ hai đọc kết quả đã lưu, không chạy lại AI và không sửa dữ liệu của ứng dụng đang mở.
+
+Trên Windows có thể chạy `powershell -ExecutionPolicy Bypass -File scripts/test.ps1` để dùng thư mục kiểm thử riêng và tránh đường dẫn tạm quá dài.
+
+Kiểm thử trình duyệt: build frontend rồi chạy `npm run test:e2e` trong `frontend/` (Python trong `.venv` cần nằm trên `PATH`). Playwright dùng MRI và mô hình giả lập được ghi rõ là dữ liệu kiểm thử, trong storage tạm riêng, để kiểm tra đủ upload → phân đoạn → báo cáo/ảnh/ZIP → lịch sử trên cả máy không có checkpoint. Kiểm tra checkpoint thật bằng `scripts/verify_case.py` riêng như trên.
+
+Giao diện không hiển thị tài liệu API dành cho lập trình viên. Các liên kết cũ `/docs` và `/redoc` đưa về trang chính. Sau khi cập nhật mã nguồn, dừng bằng Ctrl+C rồi mở lại launcher để nạp backend mới.
 
 Chỉ phục vụ nghiên cứu local, chưa có đăng nhập/phân quyền và không thay thế chẩn đoán y khoa. Dataset, checkpoint và dữ liệu ca được giữ ngoài Git.

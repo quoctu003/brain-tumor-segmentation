@@ -1,4 +1,3 @@
-import json
 import logging
 import shutil
 import threading
@@ -13,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import aliased
@@ -23,7 +22,8 @@ from .config import Settings, settings
 from .database import Base, Case, Job, create_database, utc_now
 from .imaging import MODALITIES, validate_case
 from .inference import ModelService
-from .reports import make_pdf
+from .exports import RESULT_FILES, ensure_exports
+from .snapshots import snapshot_names
 from .schemas import CaseResponse, JobResponse
 from . import __version__
 from .demo import DEMO_ID, demo_info, verify_demo
@@ -46,6 +46,7 @@ def create_app(config: Settings = settings, model_service=None):
     engine, sessions = create_database(config)
     model = model_service or ModelService(config)
     scheduling = threading.Lock()
+    export_lock = threading.RLock()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -66,6 +67,7 @@ def create_app(config: Settings = settings, model_service=None):
                 engine.dispose()
 
     app = FastAPI(title="BrainTumor AI", version=__version__, lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None,
                   description="Local MRI research workspace. One API process and one inference worker.")
     app.add_middleware(CORSMiddleware, allow_origins=list(config.cors_origins), allow_credentials=False,
                        allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
@@ -105,12 +107,13 @@ def create_app(config: Settings = settings, model_service=None):
             progress(5, "Preparing model")
             result = model.predict(case_paths(case_id), output_dir / "segmentation.nii.gz", progress)
             result["provenance"] = {"kind": "live_inference", "note": "Inference executed by this application."}
+            progress(95, "Exporting MRI images and report")
             with sessions.begin() as db:
                 job = db.get(Job, job_id)
                 job.result = result
                 case = db.get(Case, case_id)
-                (output_dir / "report.pdf").write_bytes(make_pdf(case, job))
-                (output_dir / "result.json").write_text(json.dumps({"case_id": case_id, "job_id": job_id, **result}, indent=2), "utf-8")
+                with export_lock:
+                    ensure_exports(case, job, case_paths(case_id), output_dir)
                 job.status, job.progress, job.stage, job.finished_at = "completed", 100, "Completed", utc_now()
         except Exception:
             logger.exception("Inference failed for job %s", job_id)
@@ -176,8 +179,8 @@ def create_app(config: Settings = settings, model_service=None):
                           stage="Recorded demo imported", result=result, finished_at=utc_now())
                 db.add(job)
                 db.flush()
-                (output_dir / "report.pdf").write_bytes(make_pdf(case, job))
-                (output_dir / "result.json").write_text(json.dumps({"case_id": case.id, "job_id": job.id, **result}, indent=2), "utf-8")
+                with export_lock:
+                    ensure_exports(case, job, case_paths(case.id), output_dir)
                 response = case_response(db, case)
             except Exception:
                 logger.exception("Demo import failed")
@@ -310,27 +313,53 @@ def create_app(config: Settings = settings, model_service=None):
                 raise HTTPException(404, "Job not found")
             if job.status != "completed":
                 raise HTTPException(409, "Results are not ready")
-            directory = case_directory(job.case_id) / "results" / job.id
-            names = ("segmentation.nii.gz", "report.pdf", "result.json")
-            if not all((directory / name).is_file() for name in names):
-                raise HTTPException(404, "Result files missing on disk")
-            destination = directory / "results.zip"
-            if not destination.is_file():
-                temporary = directory / (str(uuid4()) + ".tmp")
-                try:
-                    with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
-                        for name in names:
-                            archive.write(directory / name, name)
-                        archive.writestr("README.txt", "BrainTumor AI research output.\nSee result.json for model provenance.\nWT, TC and ET overlap; do not sum their volumes.\nNot a clinical diagnosis.\n")
-                    temporary.replace(destination)
-                finally:
-                    temporary.unlink(missing_ok=True)
+            with export_lock:
+                directory, paths = prepare_exports(db, job)
+                destination = directory / "results.zip"
+                if not destination.is_file():
+                    temporary = directory / (uuid4().hex[:12] + ".tmp")
+                    try:
+                        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
+                            for name in RESULT_FILES:
+                                archive.write(directory / name, name)
+                            for path in paths.values():
+                                archive.write(path, "mri/" + path.name)
+                            for name in snapshot_names():
+                                archive.write(directory / "images" / name, "images/" + name)
+                            archive.writestr("README.txt", "BrainTumor AI - Complete research export\n"
+                                             f"Case: {job.case_id}\nJob: {job.id}\n\n"
+                                             "report.pdf: single-page A4 summary with volumes and 12 images (four MRI sequences x three planes).\n"
+                                             "mri/: all four original MRI NIfTI volumes, unchanged.\n"
+                                             "segmentation.nii.gz: full 3D prediction on the original MRI grid.\n"
+                                             "images/: 24 PNG slices (4 sequences x 3 planes x original/overlay) and 4 overview sheets.\n"
+                                             "result.json: case geometry, model provenance and snapshot slice selection.\n\n"
+                                             "PNG images use representative slices, not the current viewer position.\n"
+                                             "Largest predicted tumor area per plane; middle slices if the mask is empty.\n"
+                                             "Overlay: red NCR/NET (1), green edema (2), yellow ET (3), opacity 50%.\n"
+                                             "Canonical RAS voxel axes; radiological display. No resampling.\n"
+                                             "For oblique scans, voxel planes only approximate anatomical planes.\n"
+                                             "WT, TC and ET overlap; do not sum their volumes.\nNot a clinical diagnosis.\n")
+                        temporary.replace(destination)
+                    finally:
+                        temporary.unlink(missing_ok=True)
             return FileResponse(destination, media_type="application/zip", filename=f"{job.case_id}_results.zip")
+
+    def prepare_exports(db, job):
+        directory = case_directory(job.case_id) / "results" / job.id
+        if not (directory / "segmentation.nii.gz").is_file():
+            raise HTTPException(404, "Segmentation missing on disk")
+        try:
+            paths = case_paths(job.case_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, "Source MRI missing on disk; cannot export a complete result") from exc
+        ensure_exports(must_case(db, job.case_id), job, paths, directory)
+        return directory, paths
 
     @app.get("/api/jobs/{job_id}/artifacts/{artifact}")
     def download_artifact(job_id: str, artifact: str):
         choices = {"mask": ("segmentation.nii.gz", "application/octet-stream"),
-                   "report": ("report.pdf", "application/pdf"), "json": ("result.json", "application/json")}
+                   "report": ("report.pdf", "application/pdf"), "json": ("result.json", "application/json"),
+                   "images": ("images.zip", "application/zip")}
         if artifact not in choices:
             raise HTTPException(404, "Unknown artifact")
         with sessions() as db:
@@ -341,6 +370,20 @@ def create_app(config: Settings = settings, model_service=None):
                 raise HTTPException(409, "Results are not ready")
             filename, media_type = choices[artifact]
             path = case_directory(job.case_id) / "results" / job.id / filename
+            if artifact != "mask":
+                with export_lock:
+                    directory, _ = prepare_exports(db, job)
+                    if artifact == "images" and not path.is_file():
+                        # Reuse the current package, including during concurrent
+                        # downloads on Windows where an open ZIP cannot be replaced.
+                        temporary = directory / (uuid4().hex[:12] + ".tmp")
+                        try:
+                            with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
+                                for name in snapshot_names():
+                                    archive.write(directory / "images" / name, name)
+                            temporary.replace(path)
+                        finally:
+                            temporary.unlink(missing_ok=True)
         if not path.is_file():
             raise HTTPException(404, "Artifact missing on disk")
         return FileResponse(path, media_type=media_type, filename=f"{job.case_id}_{filename}")
@@ -370,6 +413,11 @@ def create_app(config: Settings = settings, model_service=None):
     def frontend(path: str):
         if path == "api" or path.startswith("api/"):
             raise HTTPException(404, "API endpoint not found")
+        # Old documentation links should return users to the MRI workspace.
+        if path.rstrip("/") in ("docs", "redoc") or path.startswith(("docs/", "redoc/")):
+            return RedirectResponse("/", status_code=303)
+        if path == "openapi.json":
+            raise HTTPException(404, "Not found")
         root = config.frontend_dist.resolve()
         requested = (root / path).resolve()
         if not requested.is_relative_to(root):
