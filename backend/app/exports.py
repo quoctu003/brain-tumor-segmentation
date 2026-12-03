@@ -9,7 +9,7 @@ from .snapshots import make_snapshots, snapshot_names
 # The ZIP schema is unchanged. Version the visual template independently so
 # existing app processes can still serve a newly rendered PDF from this schema.
 EXPORT_VERSION = 3
-REPORT_TEMPLATE_VERSION = 5
+REPORT_TEMPLATE_VERSION = 6
 RESULT_FILES = ("segmentation.nii.gz", "report.pdf", "result.json")
 
 

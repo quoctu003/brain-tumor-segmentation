@@ -34,6 +34,10 @@ test("manual upload accepts four MRI files and opens the study viewer", async ({
 }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("response", (response) => {
+    if (response.status() >= 400)
+      errors.push(`${response.status()} ${response.url()}`);
+  });
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto("/?demo=1");
   await expect(

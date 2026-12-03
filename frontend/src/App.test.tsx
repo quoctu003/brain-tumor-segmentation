@@ -148,19 +148,30 @@ it("keeps the current study when an earlier inference request finishes", async (
 });
 
 it("downloads the selected study and historical job with images and report", async () => {
-  const complete = (id: string, caseId: string): Job => ({
+  const complete = (
+    id: string,
+    caseId: string,
+    created_at?: string,
+    et = 0.5,
+  ): Job => ({
     ...job,
     id,
     case_id: caseId,
     status: "completed",
     progress: 100,
+    created_at,
     result: {
-      volumes_cm3: { wt: 2, tc: 1, et: 0.5 },
+      volumes_cm3: { wt: 2, tc: 1, et },
       seconds: 1,
       selected_epoch: 45,
     },
   });
-  const latest = complete("job-latest", "case-0");
+  const latest = complete(
+    "job-latest",
+    "case-0",
+    "2026-11-13T08:00:00+07:00",
+    0.0008,
+  );
   const previous = complete("job-previous", "case-0");
   const other = complete("job-other", "case-1");
   await openLibrary([study(0, latest), study(1, other)]);
@@ -171,6 +182,8 @@ it("downloads the selected study and historical job with images and report", asy
   });
   fireEvent.click(screen.getByText("Study 0"));
   await screen.findByRole("option", { name: /job-prev/ });
+  expect(screen.queryByText(/Invalid Date/)).toBeNull();
+  expect(screen.getAllByText("0.0008").length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText("Lịch sử phân tích"), {
     target: { value: previous.id },
   });

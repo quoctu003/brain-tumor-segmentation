@@ -1,3 +1,9 @@
+export function formatVolumeCm3(value?: number): string {
+  if (value === undefined || value === null || Number.isNaN(value)) return "—";
+  if (value > 0 && value < 0.01) return value.toFixed(4);
+  return value.toFixed(2);
+}
+
 export default function VolumeChart({
   volumes,
 }: {
@@ -24,7 +30,7 @@ export default function VolumeChart({
           {regions
             .map(
               (region) =>
-                `${region.label}: ${(volumes[region.key] ?? 0).toFixed(2)} cm³`,
+                `${region.label}: ${formatVolumeCm3(volumes[region.key] ?? 0)} cm³`,
             )
             .join("; ")}
         </title>
@@ -51,7 +57,7 @@ export default function VolumeChart({
               opacity="0.8"
             />
             <text x="278" y="14" textAnchor="end" fill="#d0ddd7" fontSize="10">
-              {(volumes[region.key] ?? 0).toFixed(2)}
+              {formatVolumeCm3(volumes[region.key] ?? 0)}
             </text>
           </g>
         ))}

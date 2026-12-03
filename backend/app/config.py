@@ -27,6 +27,7 @@ class Settings:
     max_pending_jobs: int = int(os.getenv("MAX_PENDING_JOBS", "4"))
     demo_dir: Path = project_path(os.getenv("DEMO_DIR", "demo"))
     frontend_dist: Path = project_path(os.getenv("FRONTEND_DIST", "frontend/dist"))
+    frontend_external: bool = os.getenv("FRONTEND_SERVED_EXTERNALLY", "").lower() in ("1", "true", "yes")
 
 
 settings = Settings()

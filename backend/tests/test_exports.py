@@ -126,3 +126,35 @@ def test_snapshot_slices_follow_affine_and_off_center_tumor(tmp_path, affine):
         # Edema stays green on the matching MRI rather than becoming grayscale.
         assert np.any((pixels[..., 1].astype(int) - pixels[..., 0]) > 35)
     assert len(list((tmp_path / "images").glob("*.png"))) == 28
+
+
+@pytest.mark.parametrize("affine,lesion_slices", [
+    (np.eye(4), (slice(15, 18), slice(15, 18), slice(15, 18))),
+    (np.diag([-1.0, -1.0, 1.0, 1.0]), (slice(2, 5), slice(2, 5), slice(15, 18))),
+])
+def test_radiological_orientation_places_right_anterior_superior_lesion_correctly(tmp_path, affine, lesion_slices):
+    shape = (20, 20, 20)
+    mask = np.zeros(shape, np.uint8)
+    # Place tumor in Patient Right (+X), Anterior (+Y), Superior (+Z) world coordinates.
+    mask[lesion_slices] = 2
+    mask_path = tmp_path / "mask.nii.gz"
+    nib.save(nib.Nifti1Image(mask, affine), mask_path)
+    paths = {}
+    base = np.full(shape, 50.0, dtype=np.float32)
+    base[0, 0, 0] = 10.0
+    base[-1, -1, -1] = 100.0
+    for modality in ("t1n", "t1c", "t2w", "t2f"):
+        paths[modality] = tmp_path / f"{modality}.nii.gz"
+        nib.save(nib.Nifti1Image(base, affine), paths[modality])
+    make_snapshots(paths, mask_path, tmp_path / "images")
+    for plane, expect_left in (("axial", True), ("coronal", True), ("sagittal", False)):
+        tile = np.asarray(Image.open(tmp_path / "images" / "report" / f"t2f_{plane}.png"))
+        ys, xs = np.nonzero((tile[..., 1].astype(int) - tile[..., 0].astype(int)) > 35)
+        assert ys.size > 0
+        # Superior (Coronal/Sagittal) and Anterior (Axial) must appear in the upper half.
+        assert ys.mean() < tile.shape[0] / 2
+        # Patient Right (+X) must appear on the left half (R) in Axial/Coronal; Anterior (+Y) on the right half (A) in Sagittal.
+        if expect_left:
+            assert xs.mean() < tile.shape[1] / 2
+        else:
+            assert xs.mean() > tile.shape[1] / 2

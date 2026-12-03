@@ -1,9 +1,22 @@
 import { defineConfig } from "@playwright/test";
 import { existsSync } from "node:fs";
 
-const edge =
-  process.platform === "win32" &&
-  existsSync("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe");
+function windowsChannel(): "msedge" | "chrome" | undefined {
+  if (process.platform !== "win32") return undefined;
+  if (
+    existsSync(
+      "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+    ) ||
+    existsSync("C:/Program Files/Microsoft/Edge/Application/msedge.exe")
+  )
+    return "msedge";
+  if (
+    existsSync("C:/Program Files/Google/Chrome/Application/chrome.exe") ||
+    existsSync("C:/Program Files (x86)/Google/Chrome/Application/chrome.exe")
+  )
+    return "chrome";
+  return undefined;
+}
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.e2e.ts",
@@ -16,7 +29,7 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:8086",
     viewport: { width: 1440, height: 1000 },
     headless: true,
-    channel: edge ? "msedge" : undefined,
+    channel: windowsChannel(),
     launchOptions: {
       args: ["--use-angle=swiftshader-webgl", "--enable-unsafe-swiftshader"],
     },

@@ -95,10 +95,13 @@ def test_system_and_static_frontend_do_not_hide_api_errors(config, tmp_path):
     frontend = tmp_path / "frontend"
     (frontend / "assets").mkdir(parents=True)
     (frontend / "index.html").write_text("<html>BrainTumor</html>")
+    (frontend / "favicon.svg").write_text("<svg xmlns='http://www.w3.org/2000/svg'/>")
     (frontend / "assets/app.js").write_text("console.log('ready')")
     with TestClient(create_app(replace(config, frontend_dist=frontend), RecordedOnlyModel())) as client:
         assert "BrainTumor" in client.get("/").text
         assert client.get("/assets/app.js").status_code == 200
+        assert client.get("/favicon.svg").status_code == 200
+        assert client.get("/favicon.ico").status_code == 200
         assert client.get("/api/missing").status_code == 404
         assert client.get("/missing.js").status_code == 404
         for path in ("/docs", "/docs/", "/docs/oauth2-redirect", "/redoc"):

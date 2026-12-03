@@ -58,7 +58,8 @@ export default function JobHistory({
             ·{" "}
             {job.created_at
               ? new Date(
-                  job.created_at.endsWith("Z")
+                  job.created_at.endsWith("Z") ||
+                    /[+-]\d\d:\d\d$/.test(job.created_at)
                     ? job.created_at
                     : job.created_at + "Z",
                 ).toLocaleString("vi-VN")

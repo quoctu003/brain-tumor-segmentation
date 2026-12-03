@@ -22,8 +22,10 @@ services:
       MODEL_PATH: /project/models/unet_v2_best.pth
       MODEL_METADATA_PATH: /project/models/model_metadata.json
       DEVICE: cpu
+      FRONTEND_SERVED_EXTERNALLY: "true"
     volumes:
       - ./models:/project/models:ro
+      - ./demo:/project/demo:ro
       - casefiles:/project/storage
     ports:
       - "127.0.0.1:8000:8000"

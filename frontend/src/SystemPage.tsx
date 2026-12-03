@@ -46,7 +46,8 @@ export default function SystemPage() {
           <div className="eyebrow">OPERATIONS / LOCAL WORKSPACE</div>
           <h1>Trạng thái hệ thống</h1>
           <p>
-            Theo dõi kết nối, mô hình, dữ liệu mẫu và năng lực xử lý hiện tại.
+            Theo dõi kết nối, mô hình AI, hàng đợi và dung lượng lưu trữ hiện
+            tại.
           </p>
         </div>
         <button

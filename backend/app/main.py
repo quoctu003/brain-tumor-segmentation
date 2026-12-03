@@ -121,13 +121,16 @@ def create_app(config: Settings = settings, model_service=None):
                 db.execute(update(Job).where(Job.id == job_id).values(status="failed", stage="Failed", finished_at=utc_now(),
                          error="Inference failed. Check server logs, model compatibility and available memory."))
 
+    def is_frontend_ready():
+        return config.frontend_external or (config.frontend_dist / "index.html").is_file()
+
     @app.get("/api/health")
     def health():
         with sessions() as db:
             db.execute(select(1))
         return {"status": "ok", "application": "braintumor-ai", "version": __version__,
                 "database": "connected", "model_ready": model.status()["ready"],
-                "frontend_ready": (config.frontend_dist / "index.html").is_file()}
+                "frontend_ready": is_frontend_ready()}
 
     @app.get("/api/system")
     def system_info():
@@ -139,7 +142,7 @@ def create_app(config: Settings = settings, model_service=None):
                 "jobs": {status: jobs.get(status, 0) for status in ("queued", "running", "completed", "failed")},
                 "queue_capacity": config.max_pending_jobs, "storage_free_gb": round(disk.free / 1024**3, 2),
                 "model": model.status(), "demo": demo_info(config),
-                "frontend_ready": (config.frontend_dist / "index.html").is_file(),
+                "frontend_ready": is_frontend_ready(),
                 "runtime": {"python": platform.python_version(), **{name: package_version(name) for name in ("fastapi", "torch", "monai")}},
                 "limits": {"upload_mb": config.max_upload_bytes // 1024**2, "workers": 1, "mode": "local_research"}}
 
@@ -424,6 +427,8 @@ def create_app(config: Settings = settings, model_service=None):
             raise HTTPException(404, "Not found")
         if requested.is_file():
             return FileResponse(requested)
+        if path == "favicon.ico" and (root / "favicon.svg").is_file():
+            return FileResponse(root / "favicon.svg", media_type="image/svg+xml")
         if path and Path(path).suffix:
             raise HTTPException(404, "Asset not found")
         index = root / "index.html"

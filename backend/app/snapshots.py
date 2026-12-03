@@ -23,7 +23,8 @@ def _font(size=15):
 
 
 def _slice(array, axis, index):
-    return np.flipud(np.take(array, index, axis=axis).T)
+    plane = np.flipud(np.take(array, index, axis=axis).T)
+    return np.fliplr(plane) if axis else plane
 
 
 def _panel(pixels, spacing, title, directions):

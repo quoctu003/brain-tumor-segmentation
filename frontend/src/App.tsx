@@ -40,7 +40,7 @@ import Modal from "./Modal";
 import SystemPage from "./SystemPage";
 import JobHistory from "./JobHistory";
 import ErrorBoundary from "./ErrorBoundary";
-import VolumeChart from "./VolumeChart";
+import VolumeChart, { formatVolumeCm3 } from "./VolumeChart";
 const MRIViewer = lazy(() => import("./MRIViewer"));
 const statusLabels: Record<string, string> = {
   queued: "Đang chờ",
@@ -783,7 +783,7 @@ export default function App() {
                       </div>
                       <p>
                         {ready
-                          ? (job?.result?.volumes_cm3[key]?.toFixed(2) ?? "—")
+                          ? formatVolumeCm3(job?.result?.volumes_cm3[key])
                           : "—"}
                         <small>cm³</small>
                       </p>
