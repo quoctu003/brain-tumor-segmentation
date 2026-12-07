@@ -815,14 +815,6 @@ export default function App() {
                         </p>
                         <a
                           className="secondary-button"
-                          href={artifactUrl(job.id, "mask")}
-                          download
-                        >
-                          <ArrowDownToLine size={16} /> Mask NIfTI{" "}
-                          <ArrowRight size={14} />
-                        </a>
-                        <a
-                          className="secondary-button"
                           href={artifactUrl(job.id, "report")}
                           download
                         >
@@ -836,13 +828,6 @@ export default function App() {
                         >
                           <ArrowDownToLine size={16} /> Ảnh MRI và phân đoạn{" "}
                           <span className="zip-label">PNG / ZIP</span>
-                        </a>
-                        <a
-                          className="text-button"
-                          href={artifactUrl(job.id, "json")}
-                          download
-                        >
-                          Tải kết quả JSON <ArrowDownToLine size={13} />
                         </a>
                       </>
                     ) : (
